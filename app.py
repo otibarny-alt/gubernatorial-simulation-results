@@ -325,6 +325,24 @@ def fetch_snapshot(force=False,party_code=''):
             raise RuntimeError(f'Voting simulation is temporarily unavailable: {exc}')
 
 
+
+def record_vote_method_totals(totals, row):
+    """Add the split for a filtered stream, preserving unknown historical counts."""
+    votes = to_int(row.get("candidate_selections"))
+    if votes == 0:
+        return
+    for key in totals:
+        value = row.get(key)
+        if totals[key] is None or not isinstance(value, int) or value < 0:
+            totals[key] = None
+        else:
+            totals[key] += value
+
+
+def vote_method_label(total):
+    return "Unavailable" if total is None else f"{total:,}"
+
+
 def build_summary(county='', constituency='', ward='',party_code=''):
     party_code=str(party_code or active_party_code()).upper();snap = fetch_snapshot(party_code=party_code)
     geo = load_geo()
@@ -337,6 +355,7 @@ def build_summary(county='', constituency='', ward='',party_code=''):
     candidate_counties = {}
     candidate_votes = defaultdict(int)
     candidate_selections = skipped = participants = 0
+    method_totals = dict(electronic_votes_cast=0, paper_votes_cast=0)
     opened = closed = 0
     last_updated = ''
 
@@ -359,6 +378,7 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         if status != 'CLOSED':
             continue
         candidate_selections += to_int(row.get('candidate_selections'))
+        record_vote_method_totals(method_totals, row)
         skipped += to_int(row.get('skipped'))
         participants += to_int(row.get('participants'))
         names = row.get('candidate_names') or {}
@@ -390,6 +410,8 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         upstream_skipped = to_int((snap.get('totals') or {}).get('skipped'))
         upstream_participants = to_int((snap.get('totals') or {}).get('participants'))
         if upstream_total or upstream_skipped or upstream_participants:
+            method_totals = dict(electronic_votes_cast=0, paper_votes_cast=0)
+            record_vote_method_totals(method_totals, snap.get('totals') or {})
             candidate_selections = upstream_total
             skipped = upstream_skipped
             participants = upstream_participants
@@ -423,6 +445,8 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         'party_code':party_code,'filters': {'county': county, 'constituency': constituency, 'ward': ward},
         'totals': {
             'registered_voters': registered,
+            **method_totals,
+            "total_votes_cast": candidate_selections,
             'candidate_selections': candidate_selections,
             'skipped': skipped,
             'participants': participants,
@@ -608,6 +632,8 @@ def build_results_pdf(summary):
     totals = summary.get('totals') or {}
     reporting = summary.get('reporting') or {}
     story.append(Paragraph(
+        f"<b>Electronic Votes Cast:</b> {vote_method_label(totals.get('electronic_votes_cast'))} &nbsp;&nbsp; "
+        f"<b>Paper Votes Cast:</b> {vote_method_label(totals.get('paper_votes_cast'))}<br/>"
         f"<b>Total Votes Cast:</b> {to_int(totals.get('candidate_selections')):,} &nbsp;&nbsp; "
 
         f"<b>Participants:</b> {to_int(totals.get('participants')):,}<br/>"
