@@ -15,9 +15,15 @@
 
 .dashboard-title-year { white-space: nowrap; }
 .dashboard-title-logo { width: auto; height: 1.45em; vertical-align: middle; margin-inline-end: .25em; }
+
+.results-report-banner { display: none; }
+@media print {
+  .results-report-banner { display: block; width: 100%; max-width: 165mm; height: auto; margin: 0 auto 5mm; }
+}
 </style>
 </head>
 <body>
+<img id="results-report-banner" class="results-report-banner" src="{{ url_for('static', filename='odm-results-report-banner.png') }}" width="672" height="139" alt="Orange Democratic Movement">
 <div class="header"><div class="title"><h1><span class="dashboard-title-year"><img class="dashboard-title-logo" src="{{ url_for('static', filename='odm-results-logo.jpg') }}" alt="ODM" width="750" height="750">2027</span> Gubernatorial Nomination Results Dashboard</h1><p>Live TRAINING / SIMULATION results — non-binding</p></div><div>{% if auth_enabled %}<a href="/logout">Logout</a>{% endif %}</div></div>
 <div class="wrap">
  <div class="controls">
@@ -104,8 +110,9 @@ $('printResultsBtn').addEventListener('click',()=>{
   const meta=`TRAINING / SIMULATION ONLY — ${c} — ${k} — ${w} — Printed ${new Date().toLocaleString()}`;
   const voteBreakdown = 'Electronic Votes Cast: '+$('electronicVotes').textContent
     +' · Paper Votes Cast: '+$('paperVotes').textContent+' · Total Votes Cast: '+$('cast').textContent;
+  const reportBanner = document.getElementById('results-report-banner').src;
   pw.document.open();
-  pw.document.write(`<!doctype html><html><head><title>Gubernatorial Candidate Results</title><style>body{font-family:Arial,sans-serif;color:#111;margin:28px}h1{font-size:22px;margin:0 0 6px}.meta{font-size:12px;color:#555;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid #ccc;text-align:left}th{background:#f3f3f3}th.num,td.num{text-align:right}@page{size:A4;margin:14mm}</style></head><body><h1>Gubernatorial Candidate Results</h1><div class="meta">${meta}<br>${voteBreakdown}</div>${table}<script>window.onload=()=>{setTimeout(()=>window.print(),50)}<\/script></body></html>`);
+  pw.document.write(`<!doctype html><html><head><title>Gubernatorial Candidate Results</title><style>body{font-family:Arial,sans-serif;color:#111;margin:28px}h1{font-size:22px;margin:0 0 6px}.meta{font-size:12px;color:#555;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid #ccc;text-align:left}th{background:#f3f3f3}th.num,td.num{text-align:right}@page{size:A4;margin:14mm}.report-banner{display:block;width:100%;max-width:165mm;height:auto;margin:0 auto 5mm}</style></head><body><img class="report-banner" src="${reportBanner}" width="672" height="139" alt="Orange Democratic Movement"><h1>Gubernatorial Candidate Results</h1><div class="meta">${meta}<br>${voteBreakdown}</div>${table}<script>window.onload=()=>{setTimeout(()=>window.print(),50)}<\/script></body></html>`);
   pw.document.close();
 });
 $('emailResultsBtn').addEventListener('click',async()=>{

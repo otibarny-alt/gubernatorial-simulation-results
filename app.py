@@ -15,7 +15,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.units import mm
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.platypus import Image as ReportImage, SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from postgres_voter_count import count_registered_voters
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -620,7 +620,12 @@ def build_results_pdf(summary):
     title_style = ParagraphStyle('TitleCenter', parent=styles['Title'], alignment=TA_CENTER, fontSize=16, leading=20, spaceAfter=6)
     notice_style = ParagraphStyle('Notice', parent=styles['Normal'], alignment=TA_CENTER, fontSize=9, leading=12, textColor=colors.HexColor('#A14E00'), spaceAfter=10)
     meta_style = ParagraphStyle('Meta', parent=styles['Normal'], fontSize=9, leading=12, spaceAfter=10)
+    banner = ReportImage(os.path.join(BASE_DIR, "static", "odm-results-report-banner.png"),
+                         width=165*mm, height=165*mm*139/672)
+    banner.hAlign = "CENTER"
     story = [
+        banner,
+        Spacer(1, 4*mm),
         Paragraph('2027 Gubernatorial Nomination Results', title_style),
         Paragraph('<b>TRAINING / SIMULATION ONLY — NON-BINDING</b>', notice_style),
     ]
