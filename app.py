@@ -1,4 +1,3 @@
-from party_branding_client import get_brand
 import os, csv, re, time, threading, smtplib, ssl
 from html import escape
 from io import BytesIO
@@ -30,7 +29,7 @@ SIMULATION_DASHBOARD_API_KEY = os.getenv('SIMULATION_DASHBOARD_API_KEY', '').str
 COUNTY_MAIN_FILENAME = os.getenv('COUNTY_MAIN_FILENAME', 'county_main.csv').strip()
 AGENTS_LOGIN_FILENAME = os.getenv('AGENTS_LOGIN_FILENAME', 'agents_login.csv').strip()
 CACHE_SECONDS = max(3, int(os.getenv('CACHE_SECONDS', '10')))
-UPSTREAM_TIMEOUT_SECONDS = min(40.0, max(18.0, float(os.getenv('UPSTREAM_TIMEOUT_SECONDS', '25'))))
+UPSTREAM_TIMEOUT_SECONDS = max(120.0, float(os.getenv('UPSTREAM_TIMEOUT_SECONDS', '120')))
 AUTH_USERNAME = os.getenv('AUTH_USERNAME', '').strip()
 AUTH_PASSWORD_HASH = os.getenv('AUTH_PASSWORD_HASH', '').strip()
 # Test candidates for this county-based contest are registered in Kisumu.
@@ -71,7 +70,11 @@ def to_int(v):
         return 0
 
 def active_party_code():
-    return get_brand().get("code") or "ODM"
+    try:
+        r=_http.get(SIMULATION_BASE_URL.rstrip('/')+'/api/party-branding',timeout=(3,8),headers={'Accept':'application/json'})
+        code=str((r.json().get('brand') or {}).get('code') or 'ODM').upper() if r.ok else 'ODM'
+    except Exception: code='ODM'
+    return code if code in {'ODM','UDA'} else 'ODM'
 
 def membership_registered(snapshot, county='', constituency='', ward='', poll_station=''):
     def authoritative_count(selected_constituency='', selected_ward='', selected_station=''):
@@ -92,29 +95,34 @@ def membership_registered(snapshot, county='', constituency='', ward='', poll_st
             return cached['count']
 
         last_error = None
-        try:
-            response = _http.get(
-                SIMULATION_BASE_URL.rstrip('/') + '/api/voters-register/count',
-                params=params,
-                headers={
-                    'X-Dashboard-Key': SIMULATION_DASHBOARD_API_KEY,
-                    'Accept': 'application/json',
-                },
-                timeout=(2, 4),
-            )
-            if response.status_code == 200:
-                payload = response.json()
-                if not payload.get('ok'):
-                    raise RuntimeError(payload.get('error') or 'Voters Register count failed.')
-                count = to_int(payload.get('registered_voters'))
-                with _voter_count_cache_lock:
-                    _voter_count_cache[cache_key] = {'count': count, 'at': time.time()}
-                return count
-            last_error = RuntimeError(
-                'Voters Register count service returned HTTP ' + str(response.status_code) + '.'
-            )
-        except Exception as exc:
-            last_error = exc
+        for attempt in range(3):
+            try:
+                response = _http.get(
+                    SIMULATION_BASE_URL.rstrip('/') + '/api/voters-register/count',
+                    params=params,
+                    headers={
+                        'X-Dashboard-Key': SIMULATION_DASHBOARD_API_KEY,
+                        'Accept': 'application/json',
+                    },
+                    timeout=(5, 120),
+                )
+                if response.status_code == 200:
+                    payload = response.json()
+                    if not payload.get('ok'):
+                        raise RuntimeError(payload.get('error') or 'Voters Register count failed.')
+                    count = to_int(payload.get('registered_voters'))
+                    with _voter_count_cache_lock:
+                        _voter_count_cache[cache_key] = {'count': count, 'at': time.time()}
+                    return count
+                last_error = RuntimeError(
+                    'Voters Register count service returned HTTP ' + str(response.status_code) + '.'
+                )
+                if response.status_code not in (502, 503, 504):
+                    break
+            except Exception as exc:
+                last_error = exc
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
 
         # A temporary Render/upstream failure must not erase a count already
         # shown to election officials.  Use stale cache only after all retries.
@@ -124,7 +132,23 @@ def membership_registered(snapshot, county='', constituency='', ward='', poll_st
         raise last_error or RuntimeError('Voters Register count service did not respond.')
 
     try:
-        return authoritative_count(constituency, ward, poll_station)
+        if constituency or ward or poll_station:
+            return authoritative_count(constituency, ward, poll_station)
+
+        # County records contain legacy geography variations. The protected
+        # Voters Register is authoritative at constituency level, so derive a
+        # county total by summing every constituency in the selected county.
+        # This also includes legacy Kobo members and applies the register's
+        # National-ID deduplication rules.
+        constituency_rows = list(
+            load_geo().get('constituencies_ui', {}).get(norm(county), {}).values()
+        )
+        if constituency_rows:
+            return sum(
+                authoritative_count(str(item.get('value') or ''))
+                for item in constituency_rows
+            )
+        return authoritative_count()
     except Exception as exc:
         app.logger.exception('Authoritative Voters Register count failed')
         raise RuntimeError(
@@ -268,48 +292,13 @@ def load_registered():
     return idx
 
 
-_snapshot_refresh_guard = threading.Lock()
-_snapshot_attempt_at = {}
-_snapshot_refresh_error = {}
-
-def fetch_snapshot(force=False,party_code=""):
-    """Refresh in one background job, leaving request threads available."""
-    party_code=str(party_code or active_party_code()).upper()
-    if not SIMULATION_BASE_URL or not SIMULATION_DASHBOARD_API_KEY:
-        raise RuntimeError("Simulation dashboard connection is not configured.")
-    snapshot=_cache.get("snapshot") if _cache.get("party_code")==party_code else None
-    if not force and snapshot is not None and time.time()-_cache["snapshot_at"]<CACHE_SECONDS:
-        return snapshot
-    now=time.monotonic()
-    if now-_snapshot_attempt_at.get(party_code,float("-inf"))>=10 and _snapshot_refresh_guard.acquire(blocking=False):
-        _snapshot_attempt_at[party_code]=now
-        def refresh():
-            try:
-                _load_snapshot(force=True,party_code=party_code)
-                _snapshot_refresh_error.pop(party_code,None)
-            except Exception as exc:
-                _snapshot_refresh_error[party_code]=str(exc)
-            finally:
-                _snapshot_refresh_guard.release()
-        threading.Thread(target=refresh,name="results-snapshot-refresh",daemon=True).start()
-    if snapshot is not None:
-        return snapshot
-    if force:
-        return None
-    reason=_snapshot_refresh_error.get(party_code) if not _snapshot_refresh_guard.locked() else None
-    raise RuntimeError(reason or "Waiting for the first results snapshot.")
-
-def _load_snapshot(force=False,party_code=''):
+def fetch_snapshot(force=False,party_code=''):
     party_code=str(party_code or active_party_code()).upper()
     now = time.time()
     if not force and _cache['snapshot'] is not None and _cache.get('party_code')==party_code and now - _cache['snapshot_at'] < CACHE_SECONDS:
         return _cache['snapshot']
 
-    if not _fetch_lock.acquire(timeout=0.25):
-        if _cache["snapshot"] is not None and _cache.get("party_code")==party_code:
-            return _cache["snapshot"]
-        raise RuntimeError("Results are refreshing. Please retry shortly.")
-    try:
+    with _fetch_lock:
         now = time.time()
         if not force and _cache['snapshot'] is not None and _cache.get('party_code')==party_code and now - _cache['snapshot_at'] < CACHE_SECONDS:
             return _cache['snapshot']
@@ -324,15 +313,16 @@ def _load_snapshot(force=False,party_code=''):
             if not r.ok:
                 raise RuntimeError(f'Simulation API HTTP {r.status_code}')
             data = r.json()
-            _cache.update(snapshot=data,party_code=party_code,snapshot_at=time.time(),last_error='')
+            _cache['snapshot'] = data
+            _cache['party_code'] = party_code
+            _cache['snapshot_at'] = time.time()
+            _cache['last_error'] = ''
             return data
         except Exception as exc:
             _cache['last_error'] = str(exc)
             if _cache['snapshot'] is not None and _cache.get('party_code')==party_code:
                 return _cache['snapshot']
             raise RuntimeError(f'Voting simulation is temporarily unavailable: {exc}')
-    finally:
-        _fetch_lock.release()
 
 
 
@@ -395,7 +385,7 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         counties = row.get('candidate_counties') or {}
         for cid, n in (row.get('candidate_votes') or {}).items():
             candidate_names[cid] = names.get(cid) or candidate_names.get(cid) or cid
-            candidate_counties[cid] = friendly(counties.get(cid)) or candidate_counties.get(cid) or friendly(row.get('county'))
+            candidate_counties[cid] = friendly(counties.get(cid)) or candidate_counties.get(cid, '')
             candidate_votes[cid] += to_int(n)
         t = row.get('closed_at') or row.get('opened_at') or ''
         if t > last_updated: last_updated = t
@@ -788,6 +778,14 @@ def health():
     # Never call the upstream simulation from health checks.
     return jsonify({'ok': True, 'service': 'gubernatorial-simulation-dashboard-fresh'})
 
+
+# Load local CSV indexes once at worker startup. This is local-only and avoids
+# expensive parsing during the first browser request.
+try:
+    load_geo()
+    load_registered()
+except Exception:
+    pass
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.getenv('PORT', '5000')))

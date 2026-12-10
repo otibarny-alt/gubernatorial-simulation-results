@@ -16,26 +16,22 @@ def _api_url():
        or os.getenv("SIMULATION_BASE_URL","").strip()).rstrip("/")
  return base+"/api/party-branding" if base else ""
 
-def get_brand():
- now=time.monotonic()
- if now-_CACHE["at"]>=30 and _LOCK.acquire(blocking=False):
-  _CACHE["at"]=now
-  def refresh():
+def get_brand(force=False):
+ now=time.time()
+ if not force and now-_CACHE["at"]<15:return dict(_CACHE["brand"])
+ with _LOCK:
+  if not force and now-_CACHE["at"]<15:return dict(_CACHE["brand"])
+  value=dict(_CACHE["brand"] or DEFAULT);url=_api_url()
+  if url:
    try:
-    url=_api_url()
-    if url:
-     req=Request(url,headers={"Accept":"application/json","User-Agent":"NominationBranding/1.0"})
-     with urlopen(req,timeout=3) as response:
-      data=json.loads(response.read(65536).decode("utf-8"))
-     remote=dict(data.get("brand") or {})
-     if remote.get("code") in {"ODM","UDA"}:
-      _CACHE["brand"]={**DEFAULT,**remote,"header_url":str(data.get("header_url") or "")}
+    req=Request(url,headers={"Accept":"application/json","User-Agent":"NominationBranding/1.0"})
+    with urlopen(req,timeout=4) as response:data=json.loads(response.read().decode("utf-8"))
+    remote=dict(data.get("brand") or {})
+    value={**DEFAULT,**remote,"header_url":str(data.get("header_url") or remote.get("header_url") or "")}
    except Exception:
     pass
-   finally:
-    _LOCK.release()
-  threading.Thread(target=refresh,name="party-branding-refresh",daemon=True).start()
- return dict(_CACHE["brand"])
+  _CACHE.update(at=now,brand=value)
+  return dict(value)
 
 def register_party_branding(app):
  @app.context_processor
