@@ -1,7 +1,44 @@
 services:
   - type: web
-    name: gubernatorial-simulation-results-dashboard
+    name: odm-voter-verification
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --workers 2 --threads 2 --timeout 60
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 60
     healthCheckPath: /health
+    envVars:
+      - key: KOBO_BASE_URL
+        value: https://kf.kobotoolbox.org
+      - key: KOBO_ASSET_UID
+        value: a7Q2DEn4qW8ngB7Jyff4oR
+      - key: AGENTS_ASSET_UID
+        sync: false
+      - key: AGENTS_CSV_FILENAME
+        value: agents_registration.csv
+      - key: AGENTS_CSV_CACHE_SECONDS
+        value: 300
+      - key: ID_FIELD
+        value: basics/national_id_no
+      - key: PHOTO_FIELD
+        value: basics/passport_photo
+      - key: ELECTION_ID
+        value: ODM_INTERNAL_NOMINATIONS
+      - key: KOBO_API_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MASTER_REGISTER_DATABASE_URL
+        sync: false
+      - key: MASTER_REGISTER_STRICT
+        value: "false"
+      - key: FLASK_SECRET_KEY
+        sync: false
+      - key: AUTH_USERNAME
+        sync: false
+      - key: AUTH_PASSWORD_HASH
+        sync: false
+      - key: AUTH_POLLING_STATION
+        sync: false
+      - key: AGENT_SSO_SECRET
+        sync: false
+      - key: VOTING_SYSTEM_BASE_URL
+        value: https://voting-simulation-system.onrender.com

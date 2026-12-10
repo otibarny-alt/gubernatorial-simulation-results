@@ -1,9 +1,91 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>2027 Gubernatorial Nomination Results Dashboard Login</title>
-<style>body{font-family:Arial;background:#f4f6f8;padding:30px}.card{max-width:420px;margin:80px auto;background:#fff;padding:26px;border-radius:14px;box-shadow:0 4px 20px #0002}.subtitle{color:#555;margin-top:-8px;margin-bottom:18px}input{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border:1px solid #bbb;border-radius:8px}button{width:100%;padding:12px;background:#222;color:#fff;border:0;border-radius:8px}.msg{background:#fdecec;padding:10px;border-radius:7px}</style></head>
-<body><div class="card"><h2>2027 Gubernatorial Nomination Results Dashboard</h2>
-<p class="subtitle">Authorized access to county gubernatorial nomination results.</p>
-{% with messages=get_flashed_messages(with_categories=true) %}{% for c,m in messages %}<div class="msg">{{m}}</div>{% endfor %}{% endwith %}
-<form method="post"><input name="username" placeholder="Username" required><input name="password" type="password" placeholder="Password" required><button>Sign In</button></form>
-</div></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{'Voting Terminal Login' if request.args.get('mode') == 'voting' else 'Entrance Verification Terminal Login'}}</title>
+{% if reconnecting %}<meta http-equiv="refresh" content="5;url={{ url_for('index') }}">{% endif %}
+<style>
+body{font-family:Arial,sans-serif;background:#f4f6f8;margin:0;padding:28px;font-size:18px;line-height:1.45}
+.wrap{max-width:760px;margin:auto}.verification-banner{box-sizing:border-box;display:block;width:calc(100% - 36px);max-width:620px;max-height:140px;object-fit:contain;margin:0 auto 18px}
+.main-navigation-nav{box-sizing:border-box;width:calc(100% - 36px);max-width:620px;margin:0 auto 16px;display:flex;justify-content:flex-start}
+.main-navigation-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;max-width:100%;background:#111;color:#fff;text-decoration:none;border:3px solid #ef7d00;border-radius:10px;padding:11px 16px;font-size:16px;line-height:1.2;font-weight:850;box-shadow:0 4px 14px #0003;white-space:normal;text-align:center}
+.main-navigation-link:hover,.main-navigation-link:focus{background:#ef7d00;color:#111;outline:2px solid #111;outline-offset:2px}
+.card{box-sizing:border-box;width:100%;max-width:620px;margin:12px auto;background:white;padding:34px;border-radius:16px;box-shadow:0 7px 28px #0002}
+.card h2{font-size:32px;line-height:1.2;margin:0 0 18px}.card p{font-size:18px}
+input{box-sizing:border-box;width:100%;padding:16px;margin:9px 0;border:2px solid #aaa;border-radius:9px;font-size:19px;min-height:56px}
+button{width:100%;padding:16px;margin-top:12px;border:0;border-radius:9px;background:#222;color:#fff;font-size:19px;font-weight:800;min-height:56px}
+.msg{padding:14px;border-radius:8px;background:#fdecec;margin-bottom:12px;font-size:18px;font-weight:700}
+.gps-status{padding:13px;border-radius:8px;background:#fff4cf;margin:10px 0;font-weight:700;font-size:17px}
+.pair-code{border:2px solid #ef7d00;background:#fff8e9}
+.pairing-code-field{letter-spacing:6px;text-align:center;font-weight:900}
+.password-wrap{position:relative}.password-wrap input{padding-right:145px}.password-toggle{position:absolute;right:10px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:#222;text-decoration:underline;cursor:pointer;font-size:16px;width:auto;min-height:0;margin:0;padding:8px}
+@media(max-width:640px){body{padding:14px;font-size:17px}.main-navigation-nav{width:100%;margin:0 auto 12px}.verification-banner{width:100%;margin-bottom:14px}.card{padding:23px}.card h2{font-size:27px}.main-navigation-link{width:100%;padding:12px 14px;font-size:16px}}
+</style></head>
+<body><div class="wrap">
+<nav class="main-navigation-nav" aria-label="Main navigation"><a class="main-navigation-link" href="{{ main_navigation_dashboard_url }}">← Back to Main Navigation</a></nav>
+<img class="verification-banner" src="{{ url_for('static', filename=party_banner_filename, v=party_banner_version) }}" alt="{{ party_brand.name }} Voters Verification System">
+<div class="card">
+{% if reconnecting %}
+<h2>Reconnecting Entrance Verification</h2>
+<p>Your terminal session is saved in this browser. This page will retry automatically.</p>
+<p><a href="{{ url_for('index') }}">Retry now</a></p>
+{% else %}
+{% set voting_mode = request.values.get('terminal_mode', request.args.get('mode','verification')) == 'voting' %}
+<h2>{{'Voting Terminal Login' if voting_mode else 'Entrance Verification Terminal Login'}}</h2>
+{% if voting_mode %}
+<p>Enter the Voting Terminal ID and password assigned by the Administrator.</p>
+{% else %}
+<p>Enter the Entrance Terminal ID and password assigned by the Administrator.</p>
+{% endif %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% for category,message in messages %}<div class="msg">{{ message }}</div>{% endfor %}
+{% endwith %}
+<form method="post" id="terminalLoginForm">
+<input type="hidden" name="terminal_mode" value="{{'voting' if voting_mode else 'verification'}}">
+<input type="hidden" name="gps_lat" id="gps_lat"><input type="hidden" name="gps_lon" id="gps_lon"><input type="hidden" name="gps_accuracy" id="gps_accuracy">
+<input name="username" placeholder="{{'Voting Terminal ID' if voting_mode else 'Entrance Terminal ID'}}" required autocomplete="username">
+<div class="password-wrap"><input id="loginPassword" name="password" type="password" placeholder="Password" required autocomplete="current-password"><button type="button" class="password-toggle" onclick="togglePassword('loginPassword',this)">Show password</button></div>
+{% if voting_mode %}
+<input class="pair-code pairing-code-field" name="pairing_code" value="{{request.form.get('pairing_code','')}}" placeholder="6-digit Pairing Code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" required>
+<label for="stationVotingMethod"><b>Station voting method</b></label>
+<select id="stationVotingMethod" name="voting_method" required style="width:100%;padding:12px;margin:8px 0 12px">
+ <option value="">Select the method for all streams</option>
+ <option value="electronic" {% if request.form.get('voting_method')=='electronic' %}selected{% endif %}>Electronic Voting</option>
+ <option value="paper" {% if request.form.get('voting_method')=='paper' %}selected{% endif %}>Paper Voting</option>
+</select>
+<div class="gps-status" style="margin-bottom:12px;background:#e9f8ed;border-color:#147a35"><b>Manual terminal pairing:</b> enter the six-digit code currently displayed on the assigned Entrance Verification Terminal.</div>
+{% endif %}
+<button type="submit">{{'Open Assigned Voting Stream' if voting_mode else 'Open Entrance Verification'}}</button>
+<div id="gpsStatus" class="gps-status">Location will be recorded for audit when this browser provides it. Location accuracy will not block login.</div>
+</form>
+<p style="text-align:center;margin-top:16px"><a href="{{ url_for('login', mode='verification' if voting_mode else 'voting') }}">Use the {{'Entrance Verification' if voting_mode else 'Voting Terminal'}} login</a></p>
+{% endif %}
+</div></div>
+{% if not reconnecting %}<script>
+function togglePassword(id,b){const i=document.getElementById(id);const show=i.type==="password";i.type=show?"text":"password";b.textContent=show?"Hide password":"Show password";}
+const loginForm=document.getElementById('terminalLoginForm'),gpsStatus=document.getElementById('gpsStatus');let gpsReady=false;
+function captureBestLocation(done,failed){
+ let best=null,finished=false,samples=0,watch=null;
+ const finish=()=>{if(finished)return;finished=true;if(watch!==null)navigator.geolocation.clearWatch(watch);best?done(best):failed();};
+ const timer=setTimeout(finish,15000);
+ watch=navigator.geolocation.watchPosition(position=>{
+  samples++;if(!best||position.coords.accuracy<best.coords.accuracy)best=position;
+  gpsStatus.textContent='Improving GPS accuracy… '+Math.round(best.coords.accuracy)+' metres';
+  if(best.coords.accuracy<=100||samples>=4){clearTimeout(timer);finish();}
+ },()=>{}, {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+}
+loginForm.addEventListener('submit',event=>{
+ if(gpsReady)return;
+ event.preventDefault();
+ const username=loginForm.querySelector('[name="username"]').value.trim();
+ if(!/^\d{7,8}$/.test(username)){gpsReady=true;loginForm.requestSubmit();return;}
+ if(!navigator.geolocation){gpsStatus.textContent='Location unavailable; continuing with secure station pairing.';gpsReady=true;loginForm.requestSubmit();return;}
+ gpsStatus.textContent='Recording optional terminal location…';
+ captureBestLocation(position=>{
+  document.getElementById('gps_lat').value=position.coords.latitude.toFixed(7);
+  document.getElementById('gps_lon').value=position.coords.longitude.toFixed(7);
+  document.getElementById('gps_accuracy').value=position.coords.accuracy.toFixed(1);
+  gpsStatus.textContent='Location recorded for audit. Confirming secure station pairing…';gpsReady=true;loginForm.requestSubmit();
+ },()=>{gpsStatus.textContent='Location unavailable; continuing with secure station pairing.';gpsReady=true;loginForm.requestSubmit();});
+});
+</script>{% endif %}</body></html>

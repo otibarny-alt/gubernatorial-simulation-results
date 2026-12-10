@@ -1,0 +1,77 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Recruitment Administration</title><style>
+body{font-family:Arial,sans-serif;background:#f4f6f8;margin:0;padding:24px;color:#122033}.wrap{max-width:1500px;margin:auto}.card{background:#fff;padding:22px;border-radius:12px;box-shadow:0 2px 12px #0001}.note,.flash{padding:12px;background:#fff3cd;border-radius:8px;margin-bottom:15px}.flash.success{background:#e6f6ea}.flash.error{background:#fde7e7}table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid #ddd;padding:9px;font-size:14px;vertical-align:top}th{background:#eef1f4}.status{font-weight:700}.active{color:#08752b}.inactive{color:#a40000}button{background:#111;color:#fff;border:2px solid #f58200;border-radius:7px;padding:8px 12px;font-weight:700;cursor:pointer}.reassign{display:grid;grid-template-columns:minmax(180px,1fr) 85px auto;gap:7px}select,input{padding:8px;border:1px solid #9aa2aa;border-radius:5px;min-width:0}.registered-ward{display:block;margin-top:5px;color:#555;font-weight:700}.geo-filters{display:grid;grid-template-columns:repeat(4,minmax(170px,1fr)) auto;gap:10px;margin:16px 0;padding:15px;background:#f6f7f9;border:1px solid #d8dde3;border-radius:9px}.geo-filters label{display:grid;gap:5px;font-weight:700}.geo-filters button{align-self:end}.filter-summary{margin:-4px 0 14px;color:#4d5965;font-weight:700}.no-filter-results{text-align:center;padding:22px;color:#555}.report-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 15px}.email-list{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.email-list input[type=email]{min-width:280px}.print-heading{display:none}@media(max-width:1000px){.geo-filters{grid-template-columns:repeat(2,minmax(180px,1fr))}}@media(max-width:900px){.table-wrap{overflow-x:auto}.reassign{min-width:430px}}@media(max-width:600px){.geo-filters{grid-template-columns:1fr}}@media print{body{background:#fff;padding:0}.wrap{max-width:none}.card{box-shadow:none;padding:0}.no-print,.note,.flash,.geo-filters,.report-actions,.registered-ward{display:none!important}.print-heading{display:block}.table-wrap{overflow:visible}table{font-size:10pt}th,td{font-size:9pt;padding:5px}.officer-row td:nth-child(n+7),thead th:nth-child(n+7){display:none}a{display:none}}
+</style></head><body><div class="wrap"><p><a href="{{ voting_simulation_admin_url }}">← Back to Admin Data Files</a></p><div class="card">
+<h1>Agent Recruitment Administration</h1>
+<div class="note">New agent applications remain inactive until an administrator selects <b>Activate</b>. Approval immediately marks the member as <b>Election Official</b> in the voters register. An agent can only be assigned or reassigned within the registered ward. One verifier ID can be signed in on only one terminal at a time.</div>
+{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{category}}">{{message}}</div>{% endfor %}{% endwith %}
+<section class="note no-print"><h2>Active Polling-Station Terminals</h2>
+<p>Only an administrator can release a station-locked Entrance Verification Terminal. Resetting releases both the Verification and paired Voting Terminal so the station can sign in again.</p>
+{% if station_terminals %}<table><thead><tr><th>Verification Terminal ID</th><th>Polling station</th><th>Stream</th><th>Pairing status</th><th>Administrator action</th></tr></thead><tbody>
+{% for terminal in station_terminals %}<tr><td><b>{{terminal.terminal_id}}</b></td><td>{{terminal.polling_station|replace('_',' ')|title}}</td><td>{{terminal.stream|replace('_',' ')|title}}</td><td>{{'VOTING TERMINAL PAIRED' if terminal.pairing_code_used_at else 'WAITING FOR VOTING TERMINAL'}}</td><td><form method="post" action="{{url_for('release_station_terminal',terminal_id=terminal.terminal_id)}}" onsubmit="return confirm('Administrator reset: release both Verification and Voting Terminal logins for this station?');"><button type="submit">Release and Reset Station</button></form></td></tr>{% endfor %}
+</tbody></table>{% else %}<p>No polling-station terminal is currently signed in.</p>{% endif %}</section>
+<div class="geo-filters" aria-label="Filter officials and assigned stations">
+ <label>County<select id="county-filter"><option value="">All counties</option>{% for county in geography.counties %}<option value="{{county|lower}}">{{county|replace('_',' ')|title}}</option>{% endfor %}</select></label>
+ <label>Constituency<select id="constituency-filter" disabled><option value="">All constituencies</option></select></label>
+ <label>Ward<select id="ward-filter" disabled><option value="">All wards</option></select></label>
+ <label>Polling station<select id="station-filter" disabled><option value="">All polling stations</option></select></label>
+ <button type="button" id="clear-filters">Clear Filters</button>
+</div>
+<div class="filter-summary" id="filter-summary" aria-live="polite"></div>
+<div class="report-actions no-print">
+ <button type="button" id="print-list">Print Filtered List</button>
+ <form class="email-list" method="post" action="{{url_for('email_officers_list')}}">
+  <input type="hidden" name="csrf_token" value="{{report_csrf}}"><input type="hidden" name="county"><input type="hidden" name="constituency"><input type="hidden" name="ward"><input type="hidden" name="station">
+  <input type="email" name="recipient" autocomplete="email" placeholder="Recipient email address" required><button type="submit">Email Filtered List</button>
+ </form>
+</div>
+<div class="print-heading"><h2>Election Officials Register</h2><p id="print-scope">All locations</p></div>
+<div class="table-wrap"><table><thead><tr><th>National ID</th><th>Full name</th><th>Phone number</th><th>Assigned station</th><th>Assigned stream</th><th>Status</th><th>Activate / deactivate</th><th>Terminal login</th><th>Reassign within registered ward</th></tr></thead><tbody>
+{% for o in officers if o.derived_from_agent %}<tr class="officer-row" data-county="{{(o.registered_county or '')|lower}}" data-constituency="{{(o.registered_constituency or '')|lower}}" data-ward="{{(o.registered_ward or '')|lower}}" data-station="{{(o.polling_station or o.polling_station_value or '')|lower}}">
+ <td><b>{{o.username}}</b><br><small>{{o.agent_position or 'Recruited agent'}}</small><span class="registered-ward">Registered ward: {{o.registered_ward|replace('_',' ')|title if o.registered_ward else 'Unavailable'}}</span></td>
+ <td>{{o.full_name or 'Not available'}}</td><td>{{o.agent_phone or 'Not available'}}</td>
+ <td>{{o.polling_station_label or o.polling_station or 'Unassigned'}}</td><td>{{o.assigned_stream or 'Not yet assigned'}}</td>
+ <td class="status {{'active' if o.active else 'inactive'}}">{{'APPROVED / ACTIVE' if o.active else 'PENDING APPROVAL / INACTIVE'}}</td>
+ <td><form method="post" action="{{url_for('toggle_officer',username=o.username)}}"><button type="submit">{{'Deactivate' if o.active else 'Activate'}}</button></form></td>
+ <td>{% if o.active_session_token %}<span class="status active">{{(o.active_session_mode or 'terminal')|upper}} SIGNED IN</span><br><small>Last seen: {{o.active_session_last_seen}}</small><form method="post" action="{{url_for('release_officer_login',username=o.username)}}" onsubmit="return confirm('Release this agent ID from its current terminal? The current terminal will be signed out.');"><button type="submit">Release Login</button></form>{% else %}<span>Not signed in</span>{% endif %}</td>
+ <td><form class="reassign" method="post" action="{{url_for('reassign_officer',username=o.username)}}">
+  <select name="polling_station" required><option value="">Choose station in {{o.registered_ward|replace('_',' ')|title if o.registered_ward else 'registered ward'}}</option>
+  {% for s in station_options if o.registered_ward and s.ward|lower==o.registered_ward|lower %}<option value="{{s.value}}" data-streams="{{s.streams}}" {% if s.value==o.polling_station %}selected{% endif %}>{{s.label}} ({{s.streams}} streams)</option>{% endfor %}</select>
+  <input type="number" name="stream_number" min="1" placeholder="Stream" required><button type="submit">Reassign</button>
+ </form></td>
+</tr>{% else %}<tr><td colspan="9">No recruited agent has completed first-time activation yet.</td></tr>{% endfor %}
+<tr id="no-filter-results" style="display:none"><td class="no-filter-results" colspan="9">No election officials match the selected location filters.</td></tr>
+</tbody></table></div></div></div>
+<script>
+const stationData={{station_options|tojson}};
+const filters={county:document.getElementById('county-filter'),constituency:document.getElementById('constituency-filter'),ward:document.getElementById('ward-filter'),station:document.getElementById('station-filter')};
+const friendly=value=>(value||'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+const unique=(items,key)=>[...new Map(items.filter(item=>item[key]).map(item=>[item[key].toLowerCase(),item[key]])).values()].sort((a,b)=>friendly(a).localeCompare(friendly(b)));
+function fill(select,values,label){const old=select.value;select.innerHTML=`<option value="">All ${label}</option>`;values.forEach(value=>select.add(new Option(friendly(value),value.toLowerCase())));select.disabled=!values.length;if([...select.options].some(o=>o.value===old))select.value=old;}
+function rebuild(){
+ const county=filters.county.value;
+ const afterCounty=stationData.filter(s=>!county||s.county.toLowerCase()===county);
+ fill(filters.constituency,unique(afterCounty,'constituency'),'constituencies');
+ const constituency=filters.constituency.value;
+ const afterConstituency=afterCounty.filter(s=>!constituency||s.constituency.toLowerCase()===constituency);
+ fill(filters.ward,unique(afterConstituency,'ward'),'wards');
+ const ward=filters.ward.value;
+ const afterWard=afterConstituency.filter(s=>!ward||s.ward.toLowerCase()===ward);
+ fill(filters.station,unique(afterWard,'value'),'polling stations');
+ applyFilters();
+}
+function applyFilters(){
+ const selected={county:filters.county.value,constituency:filters.constituency.value,ward:filters.ward.value,station:filters.station.value};let shown=0;
+ document.querySelectorAll('.officer-row').forEach(row=>{const visible=Object.entries(selected).every(([key,value])=>!value||row.dataset[key]===value);row.style.display=visible?'':'none';if(visible)shown++;});
+ const scope=Object.entries(selected).filter(([,value])=>value).map(([,value])=>friendly(value)).join(' / ')||'All locations';
+ document.getElementById('no-filter-results').style.display=shown?'none':'';document.getElementById('filter-summary').textContent=`Showing ${shown} election official${shown===1?'':'s'} — ${scope}.`;document.getElementById('print-scope').textContent=scope;
+ const emailForm=document.querySelector('.email-list');Object.entries(selected).forEach(([key,value])=>emailForm.elements[key].value=value);
+}
+filters.county.addEventListener('change',()=>{filters.constituency.value='';filters.ward.value='';filters.station.value='';rebuild();});
+filters.constituency.addEventListener('change',()=>{filters.ward.value='';filters.station.value='';rebuild();});
+filters.ward.addEventListener('change',()=>{filters.station.value='';rebuild();});filters.station.addEventListener('change',applyFilters);
+document.getElementById('clear-filters').addEventListener('click',()=>{Object.values(filters).forEach(select=>select.value='');rebuild();});
+document.getElementById('print-list').addEventListener('click',()=>window.print());
+document.querySelectorAll('.reassign select').forEach(function(s){function sync(){var o=s.options[s.selectedIndex],i=s.form.querySelector('input');i.max=o.dataset.streams||'';}s.addEventListener('change',sync);sync();});rebuild();
+</script></body></html>

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edit Existing Registration</title>
+<style>
+body{font-family:Arial,sans-serif;background:#f4f6f8;margin:0;padding:24px;color:#222}
+.wrap{max-width:760px;margin:auto}
+.card{background:#fff;padding:24px;border-radius:14px;box-shadow:0 4px 20px #0002;margin-top:18px}
+input{box-sizing:border-box;width:100%;padding:13px;border:1px solid #bbb;border-radius:8px;font-size:16px}
+button{padding:12px 16px;border:0;border-radius:8px;background:#222;color:#fff;cursor:pointer;font-size:16px}
+.row{display:flex;gap:10px}.row input{flex:1}
+.msg{padding:10px;border-radius:7px;background:#fdecec;margin:10px 0}
+.details{background:#f8f9fa;border:1px solid #e5e7eb;border-radius:10px;padding:14px;margin:14px 0}
+.detail{display:grid;grid-template-columns:180px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid #e5e7eb}
+.detail:last-child{border-bottom:0}.label{font-weight:700}
+.notice{background:#fff3cd;border:1px solid #f0d98a;padding:12px;border-radius:8px;margin:12px 0}
+a{color:#222}
+@media(max-width:650px){.row{flex-direction:column}.detail{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p><a href="{{ voting_simulation_admin_url }}">← Back to Main Admin Page</a></p>
+  <div class="card">
+    <h1>Edit Existing Registration</h1>
+    <p>Search using the member's National ID. The National ID is the permanent key and cannot be changed during editing.</p>
+
+    {% with messages=get_flashed_messages(with_categories=true) %}
+      {% for category,message in messages %}<div class="msg">{{message}}</div>{% endfor %}
+    {% endwith %}
+
+    <form method="post">
+      <div class="row">
+        <input name="national_id" value="{{ national_id or '' }}" inputmode="numeric"
+               pattern="[0-9]{7,8}" minlength="7" maxlength="8"
+               placeholder="National ID (7 or 8 digits)" required>
+        <button type="submit">Find Registration</button>
+      </div>
+    </form>
+
+    {% if record %}
+    <div class="details">
+      <div class="detail"><div class="label">National ID</div><div>{{record.national_id}}</div></div>
+      <div class="detail"><div class="label">Name</div><div>{{record.full_name}}</div></div>
+      <div class="detail"><div class="label">ODM Membership No.</div><div>{{record.membership_no}}</div></div>
+      <div class="detail"><div class="label">Date of Birth</div><div>{{record.date_of_birth}}</div></div>
+      <div class="detail"><div class="label">Polling Station</div><div>{{record.polling_station or 'Not available'}}</div></div>
+    </div>
+
+    <div class="notice">
+      <strong>Editing rule:</strong> all permitted registration answers and photos can be corrected in the Kobo edit form, but National ID remains locked.
+    </div>
+
+    <form method="post" action="/admin/edit-registration/open" target="_blank">
+      <button type="submit">Open This Registration for Editing</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>
