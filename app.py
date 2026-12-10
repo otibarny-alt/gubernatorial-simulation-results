@@ -30,7 +30,7 @@ SIMULATION_DASHBOARD_API_KEY = os.getenv('SIMULATION_DASHBOARD_API_KEY', '').str
 COUNTY_MAIN_FILENAME = os.getenv('COUNTY_MAIN_FILENAME', 'county_main.csv').strip()
 AGENTS_LOGIN_FILENAME = os.getenv('AGENTS_LOGIN_FILENAME', 'agents_login.csv').strip()
 CACHE_SECONDS = max(3, int(os.getenv('CACHE_SECONDS', '10')))
-UPSTREAM_TIMEOUT_SECONDS = min(8.0, max(1.0, float(os.getenv('UPSTREAM_TIMEOUT_SECONDS', '6'))))
+UPSTREAM_TIMEOUT_SECONDS = min(40.0, max(18.0, float(os.getenv('UPSTREAM_TIMEOUT_SECONDS', '25'))))
 AUTH_USERNAME = os.getenv('AUTH_USERNAME', '').strip()
 AUTH_PASSWORD_HASH = os.getenv('AUTH_PASSWORD_HASH', '').strip()
 # Test candidates for this county-based contest are registered in Kisumu.
@@ -268,7 +268,38 @@ def load_registered():
     return idx
 
 
-def fetch_snapshot(force=False,party_code=''):
+_snapshot_refresh_guard = threading.Lock()
+_snapshot_attempt_at = {}
+_snapshot_refresh_error = {}
+
+def fetch_snapshot(force=False,party_code=""):
+    """Refresh in one background job, leaving request threads available."""
+    party_code=str(party_code or active_party_code()).upper()
+    if not SIMULATION_BASE_URL or not SIMULATION_DASHBOARD_API_KEY:
+        raise RuntimeError("Simulation dashboard connection is not configured.")
+    snapshot=_cache.get("snapshot") if _cache.get("party_code")==party_code else None
+    if not force and snapshot is not None and time.time()-_cache["snapshot_at"]<CACHE_SECONDS:
+        return snapshot
+    now=time.monotonic()
+    if now-_snapshot_attempt_at.get(party_code,float("-inf"))>=10 and _snapshot_refresh_guard.acquire(blocking=False):
+        _snapshot_attempt_at[party_code]=now
+        def refresh():
+            try:
+                _load_snapshot(force=True,party_code=party_code)
+                _snapshot_refresh_error.pop(party_code,None)
+            except Exception as exc:
+                _snapshot_refresh_error[party_code]=str(exc)
+            finally:
+                _snapshot_refresh_guard.release()
+        threading.Thread(target=refresh,name="results-snapshot-refresh",daemon=True).start()
+    if snapshot is not None:
+        return snapshot
+    if force:
+        return None
+    reason=_snapshot_refresh_error.get(party_code) if not _snapshot_refresh_guard.locked() else None
+    raise RuntimeError(reason or "Waiting for the first results snapshot.")
+
+def _load_snapshot(force=False,party_code=''):
     party_code=str(party_code or active_party_code()).upper()
     now = time.time()
     if not force and _cache['snapshot'] is not None and _cache.get('party_code')==party_code and now - _cache['snapshot_at'] < CACHE_SECONDS:
@@ -293,10 +324,7 @@ def fetch_snapshot(force=False,party_code=''):
             if not r.ok:
                 raise RuntimeError(f'Simulation API HTTP {r.status_code}')
             data = r.json()
-            _cache['snapshot'] = data
-            _cache['party_code'] = party_code
-            _cache['snapshot_at'] = time.time()
-            _cache['last_error'] = ''
+            _cache.update(snapshot=data,party_code=party_code,snapshot_at=time.time(),last_error='')
             return data
         except Exception as exc:
             _cache['last_error'] = str(exc)
@@ -367,7 +395,7 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         counties = row.get('candidate_counties') or {}
         for cid, n in (row.get('candidate_votes') or {}).items():
             candidate_names[cid] = names.get(cid) or candidate_names.get(cid) or cid
-            candidate_counties[cid] = friendly(counties.get(cid)) or candidate_counties.get(cid, '')
+            candidate_counties[cid] = friendly(counties.get(cid)) or candidate_counties.get(cid) or friendly(row.get('county'))
             candidate_votes[cid] += to_int(n)
         t = row.get('closed_at') or row.get('opened_at') or ''
         if t > last_updated: last_updated = t
@@ -602,7 +630,7 @@ def build_results_pdf(summary):
     title_style = ParagraphStyle('TitleCenter', parent=styles['Title'], alignment=TA_CENTER, fontSize=16, leading=20, spaceAfter=6)
     notice_style = ParagraphStyle('Notice', parent=styles['Normal'], alignment=TA_CENTER, fontSize=9, leading=12, textColor=colors.HexColor('#A14E00'), spaceAfter=10)
     meta_style = ParagraphStyle('Meta', parent=styles['Normal'], fontSize=9, leading=12, spaceAfter=10)
-    banner = ReportImage(os.path.join(BASE_DIR, "static", "odm-results-report-banner.png"),
+    banner = ReportImage(os.path.join(BASE_DIR, "static", "odm-result-and-tallies-banner.png"),
                          width=165*mm, height=165*mm*139/672)
     banner.hAlign = "CENTER"
     story = [
