@@ -15,7 +15,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.units import mm
-from reportlab.platypus import Image as ReportImage, SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from postgres_voter_count import count_registered_voters
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -325,24 +325,6 @@ def fetch_snapshot(force=False,party_code=''):
             raise RuntimeError(f'Voting simulation is temporarily unavailable: {exc}')
 
 
-
-def record_vote_method_totals(totals, row):
-    """Add the split for a filtered stream, preserving unknown historical counts."""
-    votes = to_int(row.get("candidate_selections"))
-    if votes == 0:
-        return
-    for key in totals:
-        value = row.get(key)
-        if totals[key] is None or not isinstance(value, int) or value < 0:
-            totals[key] = None
-        else:
-            totals[key] += value
-
-
-def vote_method_label(total):
-    return "Unavailable" if total is None else f"{total:,}"
-
-
 def build_summary(county='', constituency='', ward='',party_code=''):
     party_code=str(party_code or active_party_code()).upper();snap = fetch_snapshot(party_code=party_code)
     geo = load_geo()
@@ -355,7 +337,6 @@ def build_summary(county='', constituency='', ward='',party_code=''):
     candidate_counties = {}
     candidate_votes = defaultdict(int)
     candidate_selections = skipped = participants = 0
-    method_totals = dict(electronic_votes_cast=0, paper_votes_cast=0)
     opened = closed = 0
     last_updated = ''
 
@@ -378,7 +359,6 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         if status != 'CLOSED':
             continue
         candidate_selections += to_int(row.get('candidate_selections'))
-        record_vote_method_totals(method_totals, row)
         skipped += to_int(row.get('skipped'))
         participants += to_int(row.get('participants'))
         names = row.get('candidate_names') or {}
@@ -410,8 +390,6 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         upstream_skipped = to_int((snap.get('totals') or {}).get('skipped'))
         upstream_participants = to_int((snap.get('totals') or {}).get('participants'))
         if upstream_total or upstream_skipped or upstream_participants:
-            method_totals = dict(electronic_votes_cast=0, paper_votes_cast=0)
-            record_vote_method_totals(method_totals, snap.get('totals') or {})
             candidate_selections = upstream_total
             skipped = upstream_skipped
             participants = upstream_participants
@@ -445,8 +423,6 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         'party_code':party_code,'filters': {'county': county, 'constituency': constituency, 'ward': ward},
         'totals': {
             'registered_voters': registered,
-            **method_totals,
-            "total_votes_cast": candidate_selections,
             'candidate_selections': candidate_selections,
             'skipped': skipped,
             'participants': participants,
@@ -620,12 +596,7 @@ def build_results_pdf(summary):
     title_style = ParagraphStyle('TitleCenter', parent=styles['Title'], alignment=TA_CENTER, fontSize=16, leading=20, spaceAfter=6)
     notice_style = ParagraphStyle('Notice', parent=styles['Normal'], alignment=TA_CENTER, fontSize=9, leading=12, textColor=colors.HexColor('#A14E00'), spaceAfter=10)
     meta_style = ParagraphStyle('Meta', parent=styles['Normal'], fontSize=9, leading=12, spaceAfter=10)
-    banner = ReportImage(os.path.join(BASE_DIR, "static", "odm-result-and-tallies-banner.png"),
-                         width=165*mm, height=165*mm*139/672)
-    banner.hAlign = "CENTER"
     story = [
-        banner,
-        Spacer(1, 4*mm),
         Paragraph('2027 Gubernatorial Nomination Results', title_style),
         Paragraph('<b>TRAINING / SIMULATION ONLY — NON-BINDING</b>', notice_style),
     ]
@@ -637,10 +608,8 @@ def build_results_pdf(summary):
     totals = summary.get('totals') or {}
     reporting = summary.get('reporting') or {}
     story.append(Paragraph(
-        f"<b>Electronic Votes Cast:</b> {vote_method_label(totals.get('electronic_votes_cast'))} &nbsp;&nbsp; "
-        f"<b>Paper Votes Cast:</b> {vote_method_label(totals.get('paper_votes_cast'))}<br/>"
         f"<b>Total Votes Cast:</b> {to_int(totals.get('candidate_selections')):,} &nbsp;&nbsp; "
-
+        f"<b>Total Votes Skipped:</b> {to_int(totals.get('skipped')):,} &nbsp;&nbsp; "
         f"<b>Participants:</b> {to_int(totals.get('participants')):,}<br/>"
         f"<b>Streams Closed:</b> {to_int(reporting.get('closed_streams')):,} / {to_int(reporting.get('expected_streams')):,}",
         meta_style
@@ -786,6 +755,10 @@ try:
     load_registered()
 except Exception:
     pass
+
+from system_usage import install_usage_tracking
+
+install_usage_tracking(app,('governor',),lambda response: {'governor'} if session.get("dashboard_user") else set())
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.getenv('PORT', '5000')))
