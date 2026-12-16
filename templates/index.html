@@ -19,7 +19,6 @@
 <div class="wrap">
  <div class="controls">
   <span class="badge">TRAINING / SIMULATION ONLY</span>
-  <select id="partyCode" aria-label="Party"><option value="ODM" {% if active_party_code=='ODM' %}selected{% endif %}>ODM Results</option><option value="UDA" {% if active_party_code=='UDA' %}selected{% endif %}>UDA Results</option></select>
   <select id="county" required><option value="">Select County — Required</option></select>
   <select id="constituency" disabled><option value="">All Constituencies</option></select>
   <select id="ward" disabled><option value="">All Wards</option></select>
@@ -29,15 +28,15 @@
  <div class="status" id="status">Dashboard ready. Loading live gubernatorial nomination results…</div>
  <div class="stats">
   <div class="stat"><div class="v" id="registered">0</div><div class="l">Registered Voters</div></div>
+  <div class="stat"><div class="v" id="electronicCast">—</div><div class="l">Electronic Votes Cast</div></div>
+  <div class="stat"><div class="v" id="paperCast">—</div><div class="l">Paper Votes Cast</div></div>
   <div class="stat"><div class="v" id="cast">0</div><div class="l">Total Votes Cast</div></div>
-  <div class="stat"><div class="v" id="skipped">0</div><div class="l">Total Votes Skipped</div></div>
   <div class="stat"><div class="v" id="participants">0</div><div class="l">Participants</div></div>
   <div class="stat"><div class="v" id="turnout">0%</div><div class="l">Turnout</div></div>
   <div class="stat"><div class="v" id="opened">0</div><div class="l">Streams Opened</div></div>
   <div class="stat"><div class="v" id="closed">0</div><div class="l">Streams Closed</div></div>
   <div class="stat"><div class="v" id="expected">0</div><div class="l">Total Polling-Station Streams</div></div>
   <div class="stat"><div class="v" id="notCast">0</div><div class="l">Total Votes Not Cast</div></div>
-  <div class="stat"><div class="v" id="skipRate">0%</div><div class="l">Skipped / Registered</div></div>
  </div>
  <div class="grid">
   <div class="card" id="gubernatorialResultsCard"><div class="card-head"><h2>Gubernatorial Candidate Results</h2><div><button type="button" class="print-link" id="printResultsBtn">Print Results</button><button type="button" class="email-link" id="emailResultsBtn">Email Results</button></div></div><div class="print-meta" id="printMeta" style="display:none"></div><div class="scroll"><table><thead><tr><th>Rank</th><th>Candidate</th><th>County</th><th class="num">Votes</th><th class="num">Share</th></tr></thead><tbody id="candidateBody"><tr><td colspan="5">Waiting for live data…</td></tr></tbody></table></div></div>
@@ -68,7 +67,7 @@
 <script>
 const $=id=>document.getElementById(id), fmt=n=>Number(n||0).toLocaleString();
 let chart=null, busy=false, streamBusy=false, streamPage=1, streamTotalPages=1;
-function query(){return '?party_code='+encodeURIComponent($('partyCode').value)+'&county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)}
+function query(){return '?county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)}
 async function getJSON(url,opts){const r=await fetch(url,opts||{});const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d}
 async function loadLocations(){
  try{const rows=await getJSON('/api/counties');rows.forEach(x=>$('county').add(new Option(x.label,x.value)))}catch(e){$('status').textContent='Could not load county list: '+e.message}
@@ -76,14 +75,18 @@ async function loadLocations(){
 async function loadConstituencies(){const c=$('county').value, el=$('constituency'), w=$('ward');el.innerHTML='<option value="">All Constituencies</option>';w.innerHTML='<option value="">All Wards</option>';el.disabled=!c;w.disabled=true;if(c){(await getJSON('/api/constituencies?county='+encodeURIComponent(c))).forEach(x=>el.add(new Option(x.label,x.value)))}}
 async function loadWards(){const c=$('county').value,k=$('constituency').value,w=$('ward');w.innerHTML='<option value="">All Wards</option>';w.disabled=!k;if(c&&k){(await getJSON('/api/wards?county='+encodeURIComponent(c)+'&constituency='+encodeURIComponent(k))).forEach(x=>w.add(new Option(x.label,x.value)))}}
 function render(d){
- $('registered').textContent=d.totals.registered_voters==null?'Unavailable':fmt(d.totals.registered_voters);$('cast').textContent=fmt(d.totals.candidate_selections);$('skipped').textContent=fmt(d.totals.skipped);$('participants').textContent=fmt(d.totals.participants);$('turnout').textContent=d.totals.turnout_percent==null?'Unavailable':d.totals.turnout_percent+'%';$('opened').textContent=fmt(d.reporting.opened_streams);$('closed').textContent=fmt(d.reporting.closed_streams);$('expected').textContent=fmt(d.reporting.expected_streams);$('notCast').textContent=d.totals.total_votes_not_cast==null?'Unavailable':fmt(d.totals.total_votes_not_cast);$('skipRate').textContent=d.totals.skip_percent_registered==null?'Unavailable':d.totals.skip_percent_registered+'%';
+ $('registered').textContent=d.totals.registered_voters==null?'Unavailable':fmt(d.totals.registered_voters);$('cast').textContent=fmt(d.totals.total_votes_cast);
+ for (const [id, key] of [['electronicCast', 'electronic_votes_cast'], ['paperCast', 'paper_votes_cast']]) {
+  $(id).textContent = d.totals[key] == null ? 'Unavailable' : fmt(d.totals[key]);
+ }
+ $('participants').textContent=fmt(d.totals.participants);$('turnout').textContent=d.totals.turnout_percent==null?'Unavailable':d.totals.turnout_percent+'%';$('opened').textContent=fmt(d.reporting.opened_streams);$('closed').textContent=fmt(d.reporting.closed_streams);$('expected').textContent=fmt(d.reporting.expected_streams);$('notCast').textContent=d.totals.total_votes_not_cast==null?'Unavailable':fmt(d.totals.total_votes_not_cast);
  $('candidateBody').innerHTML=d.candidates.length?d.candidates.map((x,i)=>`<tr><td>${i+1}</td><td>${x.candidate}</td><td>${x.county||'County Not Provided'}</td><td class="num">${fmt(x.votes)}</td><td class="num">${x.share}%</td></tr>`).join(''):'<tr><td colspan="5">No gubernatorial candidate selections yet.</td></tr>';
  if(chart)chart.destroy(); chart=new Chart($('candidateChart'),{type:'bar',data:{labels:d.candidates.map(x=>x.candidate),datasets:[{label:'Votes',data:d.candidates.map(x=>x.votes)}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},animation:{duration:250}}});
  let s=d.last_updated?'Latest stream activity: '+d.last_updated:'No stream activity yet'; if(d.using_cached_snapshot)s+=' — displaying last good snapshot while upstream reconnects.'; if(d.warning)s+=' — '+d.warning; $('status').textContent=s;
 }
 
 function streamQuery(page){
- return '?party_code='+encodeURIComponent($('partyCode').value)+'&county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)+'&submission_status='+encodeURIComponent($('submissionStatus').value)+'&page='+encodeURIComponent(page||1)+'&page_size=100';
+ return '?county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)+'&submission_status='+encodeURIComponent($('submissionStatus').value)+'&page='+encodeURIComponent(page||1)+'&page_size=100';
 }
 function renderStreamStatus(d){
  $('streamExpected').textContent=fmt(d.counts.expected_streams);$('streamSubmitted').textContent=fmt(d.counts.submitted);$('streamPending').textContent=fmt(d.counts.not_submitted);$('streamFiltered').textContent=fmt(d.counts.filtered);
@@ -100,7 +103,7 @@ $('printResultsBtn').addEventListener('click',()=>{
   if(!pw){alert('Please allow pop-ups for this site to print results.');return;}
   const meta=`TRAINING / SIMULATION ONLY — ${c} — ${k} — ${w} — Printed ${new Date().toLocaleString()}`;
   pw.document.open();
-  pw.document.write(`<!doctype html><html><head><title>Gubernatorial Candidate Results</title><style>body{font-family:Arial,sans-serif;color:#111;margin:28px}h1{font-size:22px;margin:0 0 6px}.meta{font-size:12px;color:#555;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid #ccc;text-align:left}th{background:#f3f3f3}th.num,td.num{text-align:right}@page{size:A4;margin:14mm}</style></head><body><h1>Gubernatorial Candidate Results</h1><div class="meta">${meta}</div>${table}<script>window.onload=()=>{setTimeout(()=>window.print(),50)}<\/script></body></html>`);
+  pw.document.write(`<!doctype html><html><head><title>Gubernatorial Candidate Results</title><style>body{font-family:Arial,sans-serif;color:#111;margin:28px}h1{font-size:22px;margin:0 0 6px}.meta{font-size:12px;color:#555;margin:0 0 18px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:9px 8px;border-bottom:1px solid #ccc;text-align:left}th{background:#f3f3f3}th.num,td.num{text-align:right}@page{size:A4;margin:14mm}</style></head><body><h1>Gubernatorial Candidate Results</h1><div class="meta">${meta}<br>Electronic Votes Cast: ${$('electronicCast').textContent} · Paper Votes Cast: ${$('paperCast').textContent} · Total Votes Cast: ${$('cast').textContent}</div>${table}<script>window.onload=()=>{setTimeout(()=>window.print(),50)}<\/script></body></html>`);
   pw.document.close();
 });
 $('emailResultsBtn').addEventListener('click',async()=>{
@@ -111,7 +114,7 @@ $('emailResultsBtn').addEventListener('click',async()=>{
   const btn=$('emailResultsBtn'), oldText=btn.textContent;
   btn.disabled=true;btn.textContent='Sending PDF…';
   try{
-    const d=await getJSON('/api/email-results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:email,party_code:$('partyCode').value,county:$('county').value,constituency:$('constituency').value,ward:$('ward').value})});
+    const d=await getJSON('/api/email-results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:email,county:$('county').value,constituency:$('constituency').value,ward:$('ward').value})});
     alert(d.message||'Results PDF emailed successfully.');
   }catch(e){alert('Email failed: '+e.message)}finally{btn.disabled=false;btn.textContent=oldText}
 });

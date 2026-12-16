@@ -69,6 +69,10 @@ def to_int(v):
     except Exception:
         return 0
 
+def format_vote_count(value):
+    return 'Unavailable' if value is None else f'{value:,}'
+
+
 def active_party_code():
     try:
         r=_http.get(SIMULATION_BASE_URL.rstrip('/')+'/api/party-branding',timeout=(3,8),headers={'Accept':'application/json'})
@@ -336,7 +340,9 @@ def build_summary(county='', constituency='', ward='',party_code=''):
     candidate_names = {}
     candidate_counties = {}
     candidate_votes = defaultdict(int)
-    candidate_selections = skipped = participants = 0
+    candidate_selections = participants = 0
+    electronic_votes = paper_votes = 0
+    vote_split_known = True
     opened = closed = 0
     last_updated = ''
 
@@ -358,8 +364,16 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         if status == 'CLOSED': closed += 1
         if status != 'CLOSED':
             continue
-        candidate_selections += to_int(row.get('candidate_selections'))
-        skipped += to_int(row.get('skipped'))
+        stream_total = to_int(row.get('candidate_selections'))
+        candidate_selections += stream_total
+        electronic = row.get('electronic_votes_cast')
+        paper = row.get('paper_votes_cast')
+        if stream_total:
+            if electronic is None or paper is None or to_int(electronic) + to_int(paper) != stream_total:
+                vote_split_known = False
+            else:
+                electronic_votes += to_int(electronic)
+                paper_votes += to_int(paper)
         participants += to_int(row.get('participants'))
         names = row.get('candidate_names') or {}
         counties = row.get('candidate_counties') or {}
@@ -383,25 +397,6 @@ def build_summary(county='', constituency='', ward='',party_code=''):
     not_started = max(0, expected_count - opened)
     total_votes_not_cast = max(0, registered - participants) if registered is not None else None
 
-    # For the national/all-counties view, the upstream aggregate is authoritative.
-    # This also prevents a harmless stream-key formatting difference from hiding live votes.
-    if not county and not constituency and not ward and False:
-        upstream_total = to_int((snap.get('totals') or {}).get('candidate_selections'))
-        upstream_skipped = to_int((snap.get('totals') or {}).get('skipped'))
-        upstream_participants = to_int((snap.get('totals') or {}).get('participants'))
-        if upstream_total or upstream_skipped or upstream_participants:
-            candidate_selections = upstream_total
-            skipped = upstream_skipped
-            participants = upstream_participants
-            candidate_votes = defaultdict(int)
-            for c in snap.get('candidates') or []:
-                cid = str(c.get('candidate_id', '') or '')
-                if cid:
-                    candidate_names[cid] = c.get('name') or cid
-                    candidate_counties[cid] = candidate_county(c) or candidate_counties.get(cid) or friendly(CANDIDATE_DEFAULT_COUNTY)
-                    candidate_votes[cid] = to_int(c.get('votes'))
-        total_votes_not_cast = max(0, registered - participants) if registered is not None else None
-
     candidates = []
     for cid in set(candidate_names) | set(candidate_votes):
         votes = candidate_votes.get(cid, 0)
@@ -424,10 +419,11 @@ def build_summary(county='', constituency='', ward='',party_code=''):
         'totals': {
             'registered_voters': registered,
             'candidate_selections': candidate_selections,
-            'skipped': skipped,
+            'electronic_votes_cast': electronic_votes if vote_split_known else None,
+            'paper_votes_cast': paper_votes if vote_split_known else None,
+            'total_votes_cast': candidate_selections,
             'participants': participants,
             'turnout_percent': round(participants / registered * 100, 2) if registered else None,
-            'skip_percent_registered': round(skipped / registered * 100, 2) if registered else None,
             'total_votes_not_cast': total_votes_not_cast,
         },
         'reporting': {
@@ -544,7 +540,7 @@ def build_stream_status(county='', constituency='', ward='', submission_status='
 @app.get('/')
 @login_required
 def index():
-    return render_template('index.html', auth_enabled=bool(AUTH_USERNAME and AUTH_PASSWORD_HASH),active_party_code=active_party_code())
+    return render_template('index.html', auth_enabled=bool(AUTH_USERNAME and AUTH_PASSWORD_HASH))
 
 
 @app.get('/api/summary')
@@ -554,7 +550,7 @@ def api_summary():
     if not county:
         return jsonify({'error': 'Select a county before loading results. National presentation is disabled for performance.'}), 400
     try:
-        return jsonify(build_summary(county, request.args.get('constituency', ''), request.args.get('ward', ''),request.args.get('party_code','')))
+        return jsonify(build_summary(county, request.args.get('constituency', ''), request.args.get('ward', '')))
     except Exception as exc:
         return jsonify({'error': str(exc)}), 503
 
@@ -572,7 +568,6 @@ def api_stream_status():
             request.args.get('submission_status', 'all'),
             request.args.get('page', 1),
             request.args.get('page_size', 100),
-            request.args.get('party_code',''),
         ))
     except Exception as exc:
         return jsonify({'error': str(exc)}), 503
@@ -609,7 +604,8 @@ def build_results_pdf(summary):
     reporting = summary.get('reporting') or {}
     story.append(Paragraph(
         f"<b>Total Votes Cast:</b> {to_int(totals.get('candidate_selections')):,} &nbsp;&nbsp; "
-        f"<b>Total Votes Skipped:</b> {to_int(totals.get('skipped')):,} &nbsp;&nbsp; "
+        f"<b>Electronic Votes Cast:</b> {format_vote_count(totals.get('electronic_votes_cast'))} &nbsp;&nbsp; "
+        f"<b>Paper Votes Cast:</b> {format_vote_count(totals.get('paper_votes_cast'))}<br/>"
         f"<b>Participants:</b> {to_int(totals.get('participants')):,}<br/>"
         f"<b>Streams Closed:</b> {to_int(reporting.get('closed_streams')):,} / {to_int(reporting.get('expected_streams')):,}",
         meta_style
@@ -700,7 +696,7 @@ def api_email_results():
         recipient = str(payload.get('recipient') or '').strip()
         if not valid_email(recipient):
             return jsonify({'error': 'Enter a valid recipient email address.'}), 400
-        summary = build_summary(payload.get('county',''), payload.get('constituency',''), payload.get('ward',''),payload.get('party_code',''))
+        summary = build_summary(payload.get('county',''), payload.get('constituency',''), payload.get('ward',''))
         pdf_bytes = build_results_pdf(summary)
         send_results_email(recipient, pdf_bytes, summary)
         return jsonify({'ok': True, 'message': f'Results PDF emailed to {recipient}.'})
@@ -736,7 +732,7 @@ def api_wards():
 @login_required
 def api_refresh():
     try:
-        fetch_snapshot(force=True,party_code=request.args.get('party_code',''))
+        fetch_snapshot(force=True)
         return jsonify({'success': True})
     except Exception as exc:
         return jsonify({'success': False, 'error': str(exc)}), 503
