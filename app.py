@@ -339,6 +339,20 @@ def unaccounted_vote_count(stream):
     return max(0, to_int(stream['participants']) - to_int(stream['candidate_selections']))
 
 
+def filtered_license_counts(snapshot, county, constituency, ward):
+    areas = snapshot.get('license_areas')
+    if areas is None:
+        return None
+    counts = dict.fromkeys(('issued', 'used', 'pending', 'unused'), 0)
+    filters = {'county': county, 'constituency': constituency, 'ward': ward}
+    for area in areas:
+        if any(value and norm(area.get(field)) != norm(value) for field, value in filters.items()):
+            continue
+        for key in counts:
+            counts[key] += to_int(area.get(key))
+    return counts
+
+
 def build_summary(county='', constituency='', ward='',party_code=''):
     party_code=str(party_code or active_party_code()).upper();snap = fetch_snapshot(party_code=party_code)
     geo = load_geo()
@@ -443,6 +457,7 @@ def build_summary(county='', constituency='', ward='',party_code=''):
             'turnout_percent': round(participants / registered * 100, 2) if registered else None,
             'total_votes_not_cast': total_votes_not_cast,
         },
+        'licenses': filtered_license_counts(snap, county, constituency, ward),
         'reporting': {
             'expected_streams': expected_count,
             'opened_streams': opened,

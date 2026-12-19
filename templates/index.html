@@ -38,6 +38,10 @@
   <div class="stat"><div class="v" id="closed">0</div><div class="l">Streams Closed</div></div>
   <div class="stat"><div class="v" id="expected">0</div><div class="l">Total Polling-Station Streams</div></div>
   <div class="stat"><div class="v" id="notCast">0</div><div class="l">Total Votes Not Cast</div></div>
+  <div class="stat"><div class="v" id="license-issued">—</div><div class="l">Total Licenses Issued</div></div>
+  <div class="stat"><div class="v" id="license-used">—</div><div class="l">Used Licenses</div></div>
+  <div class="stat"><div class="v" id="license-pending">—</div><div class="l">Pending Licenses</div></div>
+  <div class="stat"><div class="v" id="license-unused">—</div><div class="l">Unused Licenses</div></div>
  </div>
  <div class="grid">
   <div class="card" id="gubernatorialResultsCard"><div class="card-head"><h2>Gubernatorial Candidate Results</h2><div><button type="button" class="print-link" id="printResultsBtn">Print Results</button><button type="button" class="email-link" id="emailResultsBtn">Email Results</button></div></div><div class="print-meta" id="printMeta" style="display:none"></div><div class="scroll"><table><thead><tr><th>Rank</th><th>Candidate</th><th>County</th><th class="num">Votes</th><th class="num">Share</th></tr></thead><tbody id="candidateBody"><tr><td colspan="5">Waiting for live data…</td></tr></tbody></table></div></div>
@@ -78,6 +82,9 @@ async function loadLocations(){
 async function loadConstituencies(){const c=$('county').value, el=$('constituency'), w=$('ward');el.innerHTML='<option value="">All Constituencies</option>';w.innerHTML='<option value="">All Wards</option>';el.disabled=!c;w.disabled=true;if(c){(await getJSON('/api/constituencies?county='+encodeURIComponent(c))).forEach(x=>el.add(new Option(x.label,x.value)))}}
 async function loadWards(){const c=$('county').value,k=$('constituency').value,w=$('ward');w.innerHTML='<option value="">All Wards</option>';w.disabled=!k;if(c&&k){(await getJSON('/api/wards?county='+encodeURIComponent(c)+'&constituency='+encodeURIComponent(k))).forEach(x=>w.add(new Option(x.label,x.value)))}}
 function render(d){
+ for (const key of ['issued', 'used', 'pending', 'unused']) {
+  $('license-'+key).textContent = d.licenses == null ? 'Unavailable' : fmt(d.licenses[key]);
+ }
  $('registered').textContent=d.totals.registered_voters==null?'Unavailable':fmt(d.totals.registered_voters);$('cast').textContent=fmt(d.totals.total_votes_cast);
  for (const [id, key] of [['electronicCast', 'electronic_votes_cast'], ['paperCast', 'paper_votes_cast']]) {
   $(id).textContent = d.totals[key] == null ? 'Unavailable' : fmt(d.totals[key]);
