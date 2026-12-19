@@ -51,11 +51,19 @@
  <div class="card stream-card" id="streamStatusCard">
   <div class="card-head"><h2>Polling Station Stream Submission Status</h2></div>
   <div class="stream-tools">
-   <select id="submissionStatus">
+   <select id="submissionStatus" aria-label="Stream submission status">
     <option value="all">All Streams</option>
     <option value="submitted">Closed & Submitted</option>
     <option value="not_submitted">Not Yet Submitted</option>
     <option value="discrepancies">Streams with Discrepancies</option>
+   </select>
+   <select id="streamLicenseStatus" aria-label="Stream license status">
+    <option value="all">All License Statuses</option>
+    <option value="issued">Issued Licenses</option>
+    <option value="used">Used Licenses</option>
+    <option value="pending">Pending Licenses</option>
+    <option value="unused">Unused Licenses</option>
+    <option value="not_issued">No License Issued</option>
    </select>
    <button type="button" id="applyStreamStatusBtn">Apply Stream Filter</button>
   </div>
@@ -66,7 +74,7 @@
    <div class="stream-count">With discrepancies: <strong id="streamDiscrepancies">0</strong></div>
    <div class="stream-count">Showing: <strong id="streamFiltered">0</strong></div>
   </div>
-  <div class="scroll"><table><thead><tr><th>County</th><th>Constituency</th><th>Ward</th><th>Polling Station</th><th>Stream</th><th>Status</th><th>Operational</th><th>Closed At</th><th>Participants</th><th>Valid Votes</th><th>Unaccounted Votes</th></tr></thead><tbody id="streamStatusBody"><tr><td colspan="11">Loading stream status…</td></tr></tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>County</th><th>Constituency</th><th>Ward</th><th>Polling Station</th><th>Stream</th><th>Status</th><th>License Status</th><th>Operational</th><th>Closed At</th><th>Participants</th><th>Valid Votes</th><th>Unaccounted Votes</th></tr></thead><tbody id="streamStatusBody"><tr><td colspan="12">Loading stream status…</td></tr></tbody></table></div>
   <div class="pager"><button type="button" id="streamPrevBtn">Previous</button><span id="streamPageLabel">Page 1 of 1</span><button type="button" id="streamNextBtn">Next</button></div>
  </div>
  <div class="footer">This dashboard is for training and simulation only and does not constitute an official election result.</div>
@@ -99,15 +107,19 @@ function render(d){
 }
 
 function streamQuery(page){
- return '?county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)+'&submission_status='+encodeURIComponent($('submissionStatus').value)+'&page='+encodeURIComponent(page||1)+'&page_size=100';
+ return '?county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)+'&submission_status='+encodeURIComponent($('submissionStatus').value)+'&license_status='+encodeURIComponent($('streamLicenseStatus').value)+'&page='+encodeURIComponent(page||1)+'&page_size=100';
 }
 function renderStreamStatus(d){
+ const licenseLabels = {used:'Used',pending:'Pending',unused:'Unused',not_issued:'No license issued'};
+ const emptyMessage = !d.license_status_available && d.filters.license_status !== 'all'
+   ? 'Stream license status is temporarily unavailable.' : 'No streams match these filters.';
+
  $('streamDiscrepancies').textContent=fmt(d.counts.discrepancies);
  $('streamExpected').textContent=fmt(d.counts.expected_streams);$('streamSubmitted').textContent=fmt(d.counts.submitted);$('streamPending').textContent=fmt(d.counts.not_submitted);$('streamFiltered').textContent=fmt(d.counts.filtered);
  streamPage=d.page||1;streamTotalPages=d.total_pages||1;$('streamPageLabel').textContent='Page '+streamPage+' of '+streamTotalPages;$('streamPrevBtn').disabled=streamPage<=1;$('streamNextBtn').disabled=streamPage>=streamTotalPages;
- $('streamStatusBody').innerHTML=d.rows.length?d.rows.map(x=>`<tr><td>${x.county||''}</td><td>${x.constituency||''}</td><td>${x.ward||''}</td><td>${x.poll_station||''}</td><td>${x.stream||''}</td><td class="${x.submission_status==='CLOSED & SUBMITTED'?'status-good':'status-pending'}">${x.submission_status}</td><td>${x.operational_status||''}</td><td>${x.closed_at||'—'}</td><td class="num">${x.participants == null?'—':fmt(x.participants)}</td><td class="num">${x.valid_votes == null?'—':fmt(x.valid_votes)}</td><td class="num">${x.unaccounted_votes == null?'—':fmt(x.unaccounted_votes)}</td></tr>`).join(''):'<tr><td colspan="11">No streams match this filter.</td></tr>';
+ $('streamStatusBody').innerHTML=d.rows.length?d.rows.map(x=>`<tr><td>${x.county||''}</td><td>${x.constituency||''}</td><td>${x.ward||''}</td><td>${x.poll_station||''}</td><td>${x.stream||''}</td><td class="${x.submission_status==='CLOSED & SUBMITTED'?'status-good':'status-pending'}">${x.submission_status}</td><td>${licenseLabels[x.license_status]||'Unavailable'}</td><td>${x.operational_status||''}</td><td>${x.closed_at||'—'}</td><td class="num">${x.participants == null?'—':fmt(x.participants)}</td><td class="num">${x.valid_votes == null?'—':fmt(x.valid_votes)}</td><td class="num">${x.unaccounted_votes == null?'—':fmt(x.unaccounted_votes)}</td></tr>`).join(''):`<tr><td colspan="12">${emptyMessage}</td></tr>`;
 }
-async function loadStreamStatus(page=1){if(!$('county').value){$('streamStatusBody').innerHTML='<tr><td colspan="11">Select a county to load stream results.</td></tr>';return}if(streamBusy)return;streamBusy=true;try{renderStreamStatus(await getJSON('/api/stream-status'+streamQuery(page),{cache:'no-store'}))}catch(e){$('streamStatusBody').innerHTML='<tr><td colspan="11">'+e.message+'</td></tr>'}finally{streamBusy=false}}
+async function loadStreamStatus(page=1){if(!$('county').value){$('streamStatusBody').innerHTML='<tr><td colspan="12">Select a county to load stream results.</td></tr>';return}if(streamBusy)return;streamBusy=true;try{renderStreamStatus(await getJSON('/api/stream-status'+streamQuery(page),{cache:'no-store'}))}catch(e){$('streamStatusBody').innerHTML='<tr><td colspan="12">'+e.message+'</td></tr>'}finally{streamBusy=false}}
 
 async function loadSummary(){if(!$('county').value){$('status').textContent='Select a county, then choose Apply Filters. National presentation is disabled for performance.';return}if(busy)return;busy=true;$('status').textContent='Loading live gubernatorial nomination results for the selected county…';try{render(await getJSON('/api/summary'+query(),{cache:'no-store'}))}catch(e){$('status').textContent=e.message+' — automatic retry will continue.'}finally{busy=false}}
 $('printResultsBtn').addEventListener('click',()=>{
@@ -132,7 +144,7 @@ $('emailResultsBtn').addEventListener('click',async()=>{
     alert(d.message||'Results PDF emailed successfully.');
   }catch(e){alert('Email failed: '+e.message)}finally{btn.disabled=false;btn.textContent=oldText}
 });
-$('county').addEventListener('change',loadConstituencies);$('constituency').addEventListener('change',loadWards);$('applyBtn').addEventListener('click',async()=>{streamPage=1;await loadSummary();loadStreamStatus(1)});$('applyStreamStatusBtn').addEventListener('click',()=>{streamPage=1;loadStreamStatus(1)});$('submissionStatus').addEventListener('change',()=>{streamPage=1;loadStreamStatus(1)});$('streamPrevBtn').addEventListener('click',()=>{if(streamPage>1)loadStreamStatus(streamPage-1)});$('streamNextBtn').addEventListener('click',()=>{if(streamPage<streamTotalPages)loadStreamStatus(streamPage+1)});$('refreshBtn').addEventListener('click',async()=>{if(!$('county').value){$('status').textContent='Select a county before refreshing results.';return}if(busy)return;$('status').textContent='Refreshing upstream snapshot…';try{await getJSON('/api/refresh',{method:'POST'});await loadSummary();loadStreamStatus(streamPage)}catch(e){$('status').textContent=e.message}});
-(async()=>{await loadLocations();$('status').textContent='Select a county, then choose Apply Filters. National presentation is disabled for performance.';$('streamStatusBody').innerHTML='<tr><td colspan="11">Select a county to load stream results.</td></tr>';setInterval(()=>{if($('county').value)loadSummary()},15000);setInterval(()=>{if($('county').value)loadStreamStatus(streamPage)},30000)})();
+$('county').addEventListener('change',loadConstituencies);$('constituency').addEventListener('change',loadWards);$('applyBtn').addEventListener('click',async()=>{streamPage=1;await loadSummary();loadStreamStatus(1)});$('applyStreamStatusBtn').addEventListener('click',()=>{streamPage=1;loadStreamStatus(1)});$('streamLicenseStatus').addEventListener('change',()=>{streamPage=1;loadStreamStatus(1)});$('submissionStatus').addEventListener('change',()=>{streamPage=1;loadStreamStatus(1)});$('streamPrevBtn').addEventListener('click',()=>{if(streamPage>1)loadStreamStatus(streamPage-1)});$('streamNextBtn').addEventListener('click',()=>{if(streamPage<streamTotalPages)loadStreamStatus(streamPage+1)});$('refreshBtn').addEventListener('click',async()=>{if(!$('county').value){$('status').textContent='Select a county before refreshing results.';return}if(busy)return;$('status').textContent='Refreshing upstream snapshot…';try{await getJSON('/api/refresh',{method:'POST'});await loadSummary();loadStreamStatus(streamPage)}catch(e){$('status').textContent=e.message}});
+(async()=>{await loadLocations();$('status').textContent='Select a county, then choose Apply Filters. National presentation is disabled for performance.';$('streamStatusBody').innerHTML='<tr><td colspan="12">Select a county to load stream results.</td></tr>';setInterval(()=>{if($('county').value)loadSummary()},15000);setInterval(()=>{if($('county').value)loadStreamStatus(streamPage)},30000)})();
 </script>
 </body></html>
