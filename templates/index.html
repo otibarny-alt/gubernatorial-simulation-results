@@ -19,7 +19,7 @@
 </style>
 </head>
 <body>
-<div class="header"><div class="title"><h1 class="dashboard-heading"><img class="dashboard-odm-logo" src="{{ url_for('static', filename='odm-dashboard-logo.webp') }}" alt="ODM" width="52" height="52"><span>2027 Gubernatorial Nomination Results Dashboard</span></h1><p>Live TRAINING / SIMULATION results — non-binding</p></div><div>{% if auth_enabled %}<a href="/logout">Logout</a>{% endif %}</div></div>
+<div class="header"><div class="title"><h1 class="dashboard-heading"><img class="dashboard-odm-logo" src="{{ url_for('static', filename='odm-dashboard-logo.webp') }}" alt="ODM" width="52" height="52"{% if results_party == 'UDA' %} hidden{% endif %}><span>2027 {% if results_party == 'UDA' %}UDA {% endif %}Gubernatorial Nomination Results Dashboard</span></h1><p>Live TRAINING / SIMULATION results — non-binding</p></div><div>{% if auth_enabled %}<a href="/logout">Logout</a>{% endif %}</div></div>
 <div class="wrap">
  <div class="controls">
   <span class="badge">TRAINING / SIMULATION ONLY</span>
@@ -86,7 +86,8 @@
 <script>
 const $=id=>document.getElementById(id), fmt=n=>Number(n||0).toLocaleString();
 let chart=null, busy=false, streamBusy=false, streamPage=1, streamTotalPages=1;
-function query(){return '?county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)}
+const resultsParty = {{ results_party|tojson }};
+function query(){return '?party_code='+encodeURIComponent(resultsParty)+'&county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)}
 async function getJSON(url,opts){const r=await fetch(url,opts||{});const d=await r.json();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d}
 async function loadLocations(){
  try{const rows=await getJSON('/api/counties');rows.forEach(x=>$('county').add(new Option(x.label,x.value)))}catch(e){$('status').textContent='Could not load county list: '+e.message}
@@ -111,7 +112,7 @@ function render(d){
 }
 
 function streamQuery(page){
- return '?county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)+'&submission_status='+encodeURIComponent($('submissionStatus').value)+'&license_status='+encodeURIComponent($('streamLicenseStatus').value)+'&page='+encodeURIComponent(page||1)+'&page_size=100';
+ return '?party_code='+encodeURIComponent(resultsParty)+'&county='+encodeURIComponent($('county').value)+'&constituency='+encodeURIComponent($('constituency').value)+'&ward='+encodeURIComponent($('ward').value)+'&submission_status='+encodeURIComponent($('submissionStatus').value)+'&license_status='+encodeURIComponent($('streamLicenseStatus').value)+'&page='+encodeURIComponent(page||1)+'&page_size=100';
 }
 function renderStreamStatus(d){
  const licenseLabels = {used:'Used',pending:'Pending',unused:'Unused',not_issued:'No license issued'};
@@ -144,7 +145,7 @@ $('emailResultsBtn').addEventListener('click',async()=>{
   const btn=$('emailResultsBtn'), oldText=btn.textContent;
   btn.disabled=true;btn.textContent='Sending PDF…';
   try{
-    const d=await getJSON('/api/email-results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:email,county:$('county').value,constituency:$('constituency').value,ward:$('ward').value})});
+    const d=await getJSON('/api/email-results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient:email,party_code:resultsParty,county:$('county').value,constituency:$('constituency').value,ward:$('ward').value})});
     alert(d.message||'Results PDF emailed successfully.');
   }catch(e){alert('Email failed: '+e.message)}finally{btn.disabled=false;btn.textContent=oldText}
 });
