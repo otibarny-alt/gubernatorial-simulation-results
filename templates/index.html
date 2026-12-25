@@ -16,10 +16,13 @@
 .header .dashboard-heading{display:flex;align-items:center;gap:10px}
 .dashboard-odm-logo{flex:none;width:clamp(38px,6vw,52px);height:auto;object-fit:contain}
 .dashboard-heading span{min-width:0}
+.header .uda-dashboard-title{display:flex;align-items:center;gap:clamp(.6rem,2vw,1rem);min-width:0}
+.uda-dashboard-logo{display:block;flex:none;width:clamp(2.25rem,6vw,3.25rem);height:auto}
+.uda-dashboard-text{min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
-<div class="header"><div class="title"><h1 class="dashboard-heading"><img class="dashboard-odm-logo" src="{{ url_for('static', filename='odm-dashboard-logo.webp') }}" alt="ODM" width="52" height="52"{% if results_party == 'UDA' %} hidden{% endif %}><span>2027 {% if results_party == 'UDA' %}UDA {% endif %}Gubernatorial Nomination Results Dashboard</span></h1><p>Live TRAINING / SIMULATION results — non-binding</p></div><div>{% if auth_enabled %}<a href="/logout">Logout</a>{% endif %}</div></div>
+<div class="header"><div class="title{% if results_party == 'UDA' %} uda-dashboard-title{% endif %}">{% if results_party == 'UDA' %}<img class="uda-dashboard-logo" src="{{ url_for('static', filename='uda-dashboard-logo.webp') }}" alt="United Democratic Alliance"><div class="uda-dashboard-text">{% endif %}<h1 class="dashboard-heading">{% if results_party != 'UDA' %}<img class="dashboard-odm-logo" src="{{ url_for('static', filename='odm-dashboard-logo.webp') }}" alt="ODM" width="52" height="52">{% endif %}<span>2027 {% if results_party == 'UDA' %}UDA {% endif %}Gubernatorial Nomination Results Dashboard</span></h1><p>Live TRAINING / SIMULATION results — non-binding</p>{% if results_party == 'UDA' %}</div>{% endif %}</div><div>{% if auth_enabled %}<a href="/logout">Logout</a>{% endif %}</div></div>
 <div class="wrap">
  <div class="controls">
   <span class="badge">TRAINING / SIMULATION ONLY</span>
